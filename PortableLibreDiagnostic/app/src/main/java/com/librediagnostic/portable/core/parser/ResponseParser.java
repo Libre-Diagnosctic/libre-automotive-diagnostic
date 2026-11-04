@@ -19,6 +19,19 @@ public class ResponseParser {
     private void registerDefaultCommands() {
         ObdCommand rpm = new EngineRpmCommand();
         commandRegistry.put(rpm.getRawCommand(), rpm);
+
+        // Register newly implemented parameters for automated routing matrix
+        ObdCommand speed = new VehicleSpeedCommand();
+        commandRegistry.put(speed.getRawCommand(), speed);
+
+        ObdCommand coolant = new CoolantTemperatureCommand();
+        commandRegistry.put(coolant.getRawCommand(), coolant);
+
+        ObdCommand engineOil = new EngineTemperatureCommand();
+        commandRegistry.put(engineOil.getRawCommand(), engineOil);
+
+        ObdCommand dtcReader = new ReadDtcCommand();
+        commandRegistry.put(dtcReader.getRawCommand(), dtcReader);
     }
 
     public String sanitize(String rawInput) {
