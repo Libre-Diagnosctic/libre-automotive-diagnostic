@@ -1,161 +1,122 @@
-package com.librediagnostic.portable.presentation.dashboard;
+package com.librediagnostic.portable;
 
+import android.graphics.Color;
 import android.os.Bundle;
-import android.view.View;
+import android.view.Gravity;
+import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
-import android.widget.ScrollView;
-import android.widget.TextView;
-import android.widget.Toast;
-import androidx.appcompat.app.AlertDialog;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
-import com.librediagnostic.portable.core.bluetooth.DiagnosticState;
-import com.librediagnostic.portable.core.parser.BrandSpecificCommand;
-import com.librediagnostic.portable.core.parser.DtcInfo;
-import java.util.List;
+import com.librediagnostic.portable.presentation.codes.CodesFragment;
+import com.librediagnostic.portable.presentation.dashboard.DashboardFragment;
+import com.librediagnostic.portable.presentation.dashboard.DashboardViewModel;
+import com.librediagnostic.portable.presentation.logs.LogsFragment;
+import com.librediagnostic.portable.presentation.settings.SettingsFragment;
 
 public class MainActivity extends AppCompatActivity {
 
+    private static final String DEFAULT_ELM_MAC = "00:11:22:33:44:55";
+    private static final int CONTAINER_ID = 0x1001;
+
     private DashboardViewModel viewModel;
-    private TextView tvStatus;
-    private TextView tvRpmValue;
-    private TextView tvSpeedValue;
-    private TextView tvCoolantValue;
-    private TextView tvOilValue;
-    private TextView tvExtendedData;
-    private TextView tvDtcList;
-    private Button btnClearDtcs;
-    private Button btnReadExtendedCan;
-    private ProgressBar loadingIndicator;
+    private Button tabDashboard;
+    private Button tabCodes;
+    private Button tabSettings;
+    private Button tabLogs;
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
+    protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
-        setupViewLayouts();
+        LinearLayout rootContainer = new LinearLayout(this);
+        rootContainer.setOrientation(LinearLayout.VERTICAL);
+        rootContainer.setBackgroundColor(Color.parseColor("#121212"));
+
+        FrameLayout fragmentHost = new FrameLayout(this);
+        fragmentHost.setId(CONTAINER_ID);
+        LinearLayout.LayoutParams hostParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1.0f
+        );
+        fragmentHost.setLayoutParams(hostParams);
+        rootContainer.addView(fragmentHost);
+
+        LinearLayout navBar = new LinearLayout(this);
+        navBar.setOrientation(LinearLayout.HORIZONTAL);
+        navBar.setBackgroundColor(Color.parseColor("#1C1C1C"));
+        navBar.setPadding(8, 8, 8, 12);
+        navBar.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        navBar.setLayoutParams(navParams);
+
+        tabDashboard = createNavButton("Live");
+        tabCodes = createNavButton("DTCs");
+        tabSettings = createNavButton("Brand/Cfg");
+        tabLogs = createNavButton("Logs");
+
+        navBar.addView(tabDashboard);
+        navBar.addView(tabCodes);
+        navBar.addView(tabSettings);
+        navBar.addView(tabLogs);
+        rootContainer.addView(navBar);
+
+        setContentView(rootContainer);
 
         viewModel = new ViewModelProvider(this).get(DashboardViewModel.class);
-        viewModel.setVehicleBrand("VAG");
 
-        viewModel.getUiState().observe(this, this::renderUiState);
-        viewModel.getRpmTelemetry().observe(this, rpm -> tvRpmValue.setText("Engine RPM: " + rpm + " rpm"));
-        viewModel.getSpeedTelemetry().observe(this, speed -> tvSpeedValue.setText("Vehicle Speed: " + speed + " km/h"));
-        viewModel.getCoolantTelemetry().observe(this, coolant -> tvCoolantValue.setText("Coolant Temp: " + coolant + " °C"));
-        viewModel.getOilTelemetry().observe(this, oil -> tvOilValue.setText("Oil Temp: " + oil + " °C"));
-        viewModel.getExtendedCanTelemetry().observe(this, ext -> tvExtendedData.setText("Extended ECU Data: " + ext));
+        tabDashboard.setOnClickListener(v -> switchTab(new DashboardFragment(), tabDashboard));
+        tabCodes.setOnClickListener(v -> switchTab(new CodesFragment(), tabCodes));
+        tabSettings.setOnClickListener(v -> switchTab(new SettingsFragment(), tabSettings));
+        tabLogs.setOnClickListener(v -> switchTab(new LogsFragment(), tabLogs));
 
-        viewModel.getDetailedDtcs().observe(this, this::renderDtcCodes);
-
-        viewModel.getDtcClearConfirmation().observe(this, confirmationMessage -> {
-            if (confirmationMessage != null && !confirmationMessage.isEmpty()) {
-                Toast.makeText(this, confirmationMessage, Toast.LENGTH_LONG).show();
-                tvStatus.setText(confirmationMessage);
-            }
-        });
-
-        btnClearDtcs.setOnClickListener(v -> showClearDtcConfirmationDialog());
-
-        btnReadExtendedCan.setOnClickListener(v -> {
-            BrandSpecificCommand customDpfCommand = new BrandSpecificCommand(
-                    "18DA10F1",
-                    "221A04",
-                    "DPF Soot Load (29-bit)",
-                    "g"
-            );
-            viewModel.queryExtendedCanParameter("18DA10F1", true, customDpfCommand);
-        });
-
-        viewModel.establishVehicleSession("00:11:22:33:44:55");
-    }
-
-    private void showClearDtcConfirmationDialog() {
-        new AlertDialog.Builder(this)
-                .setTitle("Clear Diagnostic Trouble Codes")
-                .setMessage("Are you sure you want to clear all active DTCs and reset the Check Engine Light (MIL)?")
-                .setPositiveButton("Confirm Clear", (dialog, which) -> viewModel.clearVehicleDtcs())
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-    private void renderUiState(DiagnosticState state) {
-        if (state == null) return;
-
-        tvStatus.setText("System Connection Profile: " + state.getUserFriendlyLabel());
-
-        switch (state) {
-            case CONNECTING:
-            case INITIALIZING:
-                loadingIndicator.setVisibility(View.VISIBLE);
-                btnClearDtcs.setEnabled(false);
-                btnReadExtendedCan.setEnabled(false);
-                break;
-            case CONNECTED_READY:
-            case STREAMING:
-                loadingIndicator.setVisibility(View.GONE);
-                btnClearDtcs.setEnabled(true);
-                btnReadExtendedCan.setEnabled(true);
-                break;
-            case DISCONNECTED:
-            case ERROR:
-            default:
-                loadingIndicator.setVisibility(View.GONE);
-                btnClearDtcs.setEnabled(false);
-                btnReadExtendedCan.setEnabled(false);
-                break;
+        if (savedInstanceState == null) {
+            switchTab(new DashboardFragment(), tabDashboard);
+            viewModel.establishVehicleSession(DEFAULT_ELM_MAC);
         }
     }
 
-    private void renderDtcCodes(List<DtcInfo> dtcs) {
-        if (dtcs == null || dtcs.isEmpty()) {
-            tvDtcList.setText("Active Fault Codes: Clear (No DTCs)");
-            return;
-        }
-
-        StringBuilder builder = new StringBuilder("Active Fault Codes Detected (" + dtcs.size() + "):\n\n");
-        for (DtcInfo info : dtcs) {
-            builder.append("• ").append(info.getCode())
-                    .append(" [").append(info.getManufacturer()).append("]\n")
-                    .append("  System: ").append(info.getSystemCategory()).append("\n")
-                    .append("  Description: ").append(info.getDescription()).append("\n\n");
-        }
-        tvDtcList.setText(builder.toString());
+    private Button createNavButton(String label) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setTextSize(12f);
+        button.setAllCaps(false);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1.0f
+        );
+        params.setMargins(4, 0, 4, 0);
+        button.setLayoutParams(params);
+        return button;
     }
 
-    private void setupViewLayouts() {
-        ScrollView scrollView = new ScrollView(this);
-        LinearLayout container = new LinearLayout(this);
-        container.setOrientation(LinearLayout.VERTICAL);
-        container.setPadding(32, 32, 32, 32);
+    private void switchTab(Fragment targetFragment, Button activeTab) {
+        getSupportFragmentManager()
+                .beginTransaction()
+                .replace(CONTAINER_ID, targetFragment)
+                .commit();
 
-        tvStatus = new TextView(this);
-        tvRpmValue = new TextView(this);
-        tvSpeedValue = new TextView(this);
-        tvCoolantValue = new TextView(this);
-        tvOilValue = new TextView(this);
-        tvExtendedData = new TextView(this);
-        tvDtcList = new TextView(this);
-        loadingIndicator = new ProgressBar(this, null, android.R.attr.progressBarStyleLarge);
+        highlightTab(tabDashboard, tabDashboard == activeTab);
+        highlightTab(tabCodes, tabCodes == activeTab);
+        highlightTab(tabSettings, tabSettings == activeTab);
+        highlightTab(tabLogs, tabLogs == activeTab);
+    }
 
-        btnClearDtcs = new Button(this);
-        btnClearDtcs.setText("Clear Active DTCs (Mode 04)");
-
-        btnReadExtendedCan = new Button(this);
-        btnReadExtendedCan.setText("Query 29-Bit Extended Frame");
-
-        container.addView(loadingIndicator);
-        container.addView(tvStatus);
-        container.addView(tvRpmValue);
-        container.addView(tvSpeedValue);
-        container.addView(tvCoolantValue);
-        container.addView(tvOilValue);
-        container.addView(tvExtendedData);
-        container.addView(btnReadExtendedCan);
-        container.addView(btnClearDtcs);
-        container.addView(tvDtcList);
-
-        scrollView.addView(container);
-        setContentView(scrollView);
+    private void highlightTab(Button tab, boolean selected) {
+        if (selected) {
+            tab.setBackgroundColor(Color.parseColor("#1565C0"));
+            tab.setTextColor(Color.WHITE);
+        } else {
+            tab.setBackgroundColor(Color.parseColor("#2A2A2A"));
+            tab.setTextColor(Color.parseColor("#B0BEC5"));
+        }
     }
 }
